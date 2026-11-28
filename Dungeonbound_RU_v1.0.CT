@@ -1,0 +1,1023 @@
+<?xml version="1.0" encoding="utf-8"?>
+<CheatTable CheatEngineTableVersion="45">
+  <CheatEntries>
+    <CheatEntry>
+      <ID>0</ID>
+      <Description>"Бессмертие в вылазке (удержание ОЗ, только соло)"</Description>
+      <VariableType>Auto Assembler Script</VariableType>
+      <AssemblerScript>[ENABLE]
+{$lua}
+if syntaxcheck then return end
+
+local function db_init()
+  local curPid = getOpenedProcessID()
+  if _G._db_ce and _G._db_ce.ver == 1 and _G._db_ce.pid == curPid and curPid ~= 0 then
+    return _G._db_ce
+  end
+  local pid = getProcessIDFromProcessName("dungeonbound.exe")
+  if not pid or pid == 0 then
+    error("Запустите Dungeonbound (процесс dungeonbound.exe не найден)")
+  end
+  if curPid ~= pid then openProcess(pid) end
+  if getOpenedProcessID() ~= pid then
+    error("Не удалось подключиться к процессу dungeonbound.exe")
+  end
+
+  local api = { ver = 1, pid = pid, timers = {}, orig = {}, playerBase = nil, globalBase = nil }
+
+  local function scanAOB(pattern, maxHits)
+    local ms = createMemScan()
+    ms.firstScan(
+      soExactValue, vtByteArray, rtRounded, pattern, "",
+      0, 0x7fffffffffff, "+W-X-C", fsmAligned, "8",
+      true, false, false, false
+    )
+    ms.waitTillDone()
+    local fl = createFoundList(ms)
+    fl.initialize()
+    local res = {}
+    local lim = math.min(fl.Count - 1, (maxHits or 64) - 1)
+    for i = 0, lim do res[#res + 1] = tonumber(fl[i], 16) end
+    fl.deinitialize()
+    fl.destroy()
+    ms.destroy()
+    return res
+  end
+
+  local function xor64(a, b)
+    return a ~ b
+  end
+
+  function api.isValidPlayer(base)
+    if not base or base &lt; 0x10000 then return false end
+    -- Check Variant types: display_name(4), _hp_seal(2), current_hp(2), _max_hp_seal(2), max_hp(2),
+    -- atk_overflow(2), _atk_seal(2), atk(2), armor(2), campaign_caps(1), block_chance(3), block_regen(3),
+    -- _block_seal(2), block_pool(2)
+    if readInteger(base) ~= 4 then return false end
+    if readInteger(base + 24) ~= 2 or readInteger(base + 48) ~= 2 then return false end
+    if readInteger(base + 72) ~= 2 or readInteger(base + 96) ~= 2 then return false end
+    if readInteger(base + 144) ~= 2 or readInteger(base + 168) ~= 2 then return false end
+    if readInteger(base + 192) ~= 2 or readInteger(base + 216) ~= 1 then return false end
+    if readInteger(base + 240) ~= 3 or readInteger(base + 264) ~= 3 then return false end
+    if readInteger(base + 288) ~= 2 or readInteger(base + 312) ~= 2 then return false end
+    -- Solo campaign safety guard: campaign_caps must be true (byte 0 == 1)
+    local cap = readInteger(base + 216 + 8)
+    if not cap or (cap &amp; 0xFF) ~= 1 then return false end
+    local hpSeal = readQword(base + 24 + 8)
+    local curHp = readQword(base + 48 + 8)
+    local maxSeal = readQword(base + 72 + 8)
+    local maxHp = readQword(base + 96 + 8)
+    local atkSeal = readQword(base + 144 + 8)
+    local atk = readQword(base + 168 + 8)
+    local blkSeal = readQword(base + 288 + 8)
+    local blk = readQword(base + 312 + 8)
+    if not hpSeal or not curHp or not maxHp or maxHp &lt; 10 or maxHp &gt; 100000000 then return false end
+    local salt = xor64(hpSeal, curHp)
+    if salt == 0 then return false end
+    if xor64(maxSeal, maxHp) ~= salt then return false end
+    if xor64(atkSeal, atk) ~= salt then return false end
+    if xor64(blkSeal, blk) ~= salt then return false end
+    return true
+  end
+
+  function api.writeSealedInt(base, sealOff, valOff, newVal)
+    local oldSeal = readQword(base + sealOff + 8)
+    local oldVal = readQword(base + valOff + 8)
+    local salt = xor64(oldSeal, oldVal)
+    writeQword(base + valOff + 8, newVal)
+    writeQword(base + sealOff + 8, xor64(newVal, salt))
+  end
+
+  function api.findPlayer(forceRescan)
+    if not forceRescan and api.isValidPlayer(api.playerBase) then
+      return api.playerBase
+    end
+    -- Pattern starting at slot 8 (armor=2, campaign_caps=1(true), block_chance=3, block_regen=3, _block_seal=2, block_pool=2)
+    local pat = "02 00 00 00 ?? ?? ?? ?? ?? ?? ?? ?? ?? ?? ?? ?? ?? ?? ?? ?? ?? ?? ?? ?? " ..
+                "01 00 00 00 ?? ?? ?? ?? 01 ?? ?? ?? ?? ?? ?? ?? ?? ?? ?? ?? ?? ?? ?? ?? " ..
+                "03 00 00 00 ?? ?? ?? ?? ?? ?? ?? ?? ?? ?? ?? ?? ?? ?? ?? ?? ?? ?? ?? ?? " ..
+                "03 00 00 00 ?? ?? ?? ?? ?? ?? ?? ?? ?? ?? ?? ?? ?? ?? ?? ?? ?? ?? ?? ?? " ..
+                "02 00 00 00 ?? ?? ?? ?? ?? ?? ?? ?? ?? ?? ?? ?? ?? ?? ?? ?? ?? ?? ?? ?? " ..
+                "02 00 00 00"
+    local hits = scanAOB(pat, 64)
+    for _, h in ipairs(hits) do
+      local base = h - 192
+      if api.isValidPlayer(base) then
+        api.playerBase = base
+        return base
+      end
+    end
+    return nil
+  end
+
+  function api.isValidGlobal(slot52)
+    if not slot52 or slot52 &lt; 0x10000 then return false end
+    -- Verified Godot 4.7.2 Global::members layout around shop_sell_bonus (slot52):
+    -- +0: shop_sell_bonus(3), +24: shop_after_death(1), +48: character_inventories(27), +72: inventory(0/NIL),
+    -- +96: current_run(0 or 24), +120: combat_rng(24), +144: replaying(1), +168: forced_run_seed(2),
+    -- +192: forced_start_floor(2), +216: menu_open(1).
+    if readInteger(slot52) ~= 3 or readInteger(slot52 + 24) ~= 1 then return false end
+    if readInteger(slot52 + 48) ~= 27 or readInteger(slot52 + 72) ~= 0 then return false end
+    local curRunType = readInteger(slot52 + 96)
+    if curRunType ~= 0 and curRunType ~= 24 then return false end
+    if readInteger(slot52 + 120) ~= 24 or readInteger(slot52 + 144) ~= 1 then return false end
+    if readInteger(slot52 + 168) ~= 2 or readInteger(slot52 + 192) ~= 2 or readInteger(slot52 + 216) ~= 1 then return false end
+    -- slot 31..34 (-504 from slot 52): is_paused(1), locale(4), battle_speed(3), keep_battle_speed(1)
+    local s31 = slot52 - 504
+    if readInteger(s31) ~= 1 or readInteger(s31 + 24) ~= 4 or readInteger(s31 + 48) ~= 3 or readInteger(s31 + 72) ~= 1 then return false end
+    local sell = readDouble(slot52 + 8)
+    local spd = readDouble(s31 + 48 + 8)
+    return type(sell) == "number" and sell &gt;= 0.2 and sell &lt;= 100.0
+      and type(spd) == "number" and spd &gt;= 0.2 and spd &lt;= 25.0
+  end
+
+  function api.findGlobal(forceRescan)
+    if not forceRescan and api.isValidGlobal(api.globalBase) then
+      return api.globalBase
+    end
+    -- Pattern starting at slot 52: 3(float), 1(bool), 27(dict), 0(nil), ??(run), 24(combat_rng)
+    local pat = "03 00 00 00 ?? ?? ?? ?? ?? ?? ?? ?? ?? ?? ?? ?? ?? ?? ?? ?? ?? ?? ?? ?? " ..
+                "01 00 00 00 ?? ?? ?? ?? ?? ?? ?? ?? ?? ?? ?? ?? ?? ?? ?? ?? ?? ?? ?? ?? " ..
+                "1B 00 00 00 ?? ?? ?? ?? ?? ?? ?? ?? ?? ?? ?? ?? ?? ?? ?? ?? ?? ?? ?? ?? " ..
+                "00 00 00 00 ?? ?? ?? ?? ?? ?? ?? ?? ?? ?? ?? ?? ?? ?? ?? ?? ?? ?? ?? ?? " ..
+                "?? 00 00 00 ?? ?? ?? ?? ?? ?? ?? ?? ?? ?? ?? ?? ?? ?? ?? ?? ?? ?? ?? ?? " ..
+                "18 00 00 00"
+    local hits = scanAOB(pat, 64)
+    for _, h in ipairs(hits) do
+      if api.isValidGlobal(h) then
+        api.globalBase = h
+        return h
+      end
+    end
+    return nil
+  end
+
+  function api.setTimer(name, ms, fn)
+    if api.timers[name] then api.timers[name].destroy(); api.timers[name] = nil end
+    local t = createTimer(nil, false)
+    t.Interval = ms
+    t.OnTimer = function() pcall(fn) end
+    t.Enabled = true
+    api.timers[name] = t
+  end
+
+  function api.stopTimer(name)
+    if api.timers[name] then api.timers[name].destroy(); api.timers[name] = nil end
+  end
+
+  _G._db_ce = api
+  return api
+end
+
+local api = db_init()
+local p = api.findPlayer(true)
+if not p then error("Начните одиночную вылазку кампании в Dungeonbound (Герой не найден)") end
+local function apply()
+  local cur = api.findPlayer(false) or api.findPlayer(true)
+  if cur then
+    local maxHp = readQword(cur + 96 + 8)
+    if maxHp and maxHp &gt; 0 then
+      api.writeSealedInt(cur, 24, 48, maxHp)
+    end
+  end
+end
+apply()
+api.setTimer("hp_hold", 180, apply)
+{$asm}
+
+[DISABLE]
+{$lua}
+if syntaxcheck then return end
+local api = _G._db_ce
+if api then api.stopTimer("hp_hold") end
+{$asm}
+</AssemblerScript>
+    </CheatEntry>
+    <CheatEntry>
+      <ID>1</ID>
+      <Description>"Полный щит блока (250 блока и 95% шанс)"</Description>
+      <VariableType>Auto Assembler Script</VariableType>
+      <AssemblerScript>[ENABLE]
+{$lua}
+if syntaxcheck then return end
+
+local function db_init()
+  local curPid = getOpenedProcessID()
+  if _G._db_ce and _G._db_ce.ver == 1 and _G._db_ce.pid == curPid and curPid ~= 0 then
+    return _G._db_ce
+  end
+  local pid = getProcessIDFromProcessName("dungeonbound.exe")
+  if not pid or pid == 0 then
+    error("Запустите Dungeonbound (процесс dungeonbound.exe не найден)")
+  end
+  if curPid ~= pid then openProcess(pid) end
+  if getOpenedProcessID() ~= pid then
+    error("Не удалось подключиться к процессу dungeonbound.exe")
+  end
+
+  local api = { ver = 1, pid = pid, timers = {}, orig = {}, playerBase = nil, globalBase = nil }
+
+  local function scanAOB(pattern, maxHits)
+    local ms = createMemScan()
+    ms.firstScan(
+      soExactValue, vtByteArray, rtRounded, pattern, "",
+      0, 0x7fffffffffff, "+W-X-C", fsmAligned, "8",
+      true, false, false, false
+    )
+    ms.waitTillDone()
+    local fl = createFoundList(ms)
+    fl.initialize()
+    local res = {}
+    local lim = math.min(fl.Count - 1, (maxHits or 64) - 1)
+    for i = 0, lim do res[#res + 1] = tonumber(fl[i], 16) end
+    fl.deinitialize()
+    fl.destroy()
+    ms.destroy()
+    return res
+  end
+
+  local function xor64(a, b)
+    return a ~ b
+  end
+
+  function api.isValidPlayer(base)
+    if not base or base &lt; 0x10000 then return false end
+    -- Check Variant types: display_name(4), _hp_seal(2), current_hp(2), _max_hp_seal(2), max_hp(2),
+    -- atk_overflow(2), _atk_seal(2), atk(2), armor(2), campaign_caps(1), block_chance(3), block_regen(3),
+    -- _block_seal(2), block_pool(2)
+    if readInteger(base) ~= 4 then return false end
+    if readInteger(base + 24) ~= 2 or readInteger(base + 48) ~= 2 then return false end
+    if readInteger(base + 72) ~= 2 or readInteger(base + 96) ~= 2 then return false end
+    if readInteger(base + 144) ~= 2 or readInteger(base + 168) ~= 2 then return false end
+    if readInteger(base + 192) ~= 2 or readInteger(base + 216) ~= 1 then return false end
+    if readInteger(base + 240) ~= 3 or readInteger(base + 264) ~= 3 then return false end
+    if readInteger(base + 288) ~= 2 or readInteger(base + 312) ~= 2 then return false end
+    -- Solo campaign safety guard: campaign_caps must be true (byte 0 == 1)
+    local cap = readInteger(base + 216 + 8)
+    if not cap or (cap &amp; 0xFF) ~= 1 then return false end
+    local hpSeal = readQword(base + 24 + 8)
+    local curHp = readQword(base + 48 + 8)
+    local maxSeal = readQword(base + 72 + 8)
+    local maxHp = readQword(base + 96 + 8)
+    local atkSeal = readQword(base + 144 + 8)
+    local atk = readQword(base + 168 + 8)
+    local blkSeal = readQword(base + 288 + 8)
+    local blk = readQword(base + 312 + 8)
+    if not hpSeal or not curHp or not maxHp or maxHp &lt; 10 or maxHp &gt; 100000000 then return false end
+    local salt = xor64(hpSeal, curHp)
+    if salt == 0 then return false end
+    if xor64(maxSeal, maxHp) ~= salt then return false end
+    if xor64(atkSeal, atk) ~= salt then return false end
+    if xor64(blkSeal, blk) ~= salt then return false end
+    return true
+  end
+
+  function api.writeSealedInt(base, sealOff, valOff, newVal)
+    local oldSeal = readQword(base + sealOff + 8)
+    local oldVal = readQword(base + valOff + 8)
+    local salt = xor64(oldSeal, oldVal)
+    writeQword(base + valOff + 8, newVal)
+    writeQword(base + sealOff + 8, xor64(newVal, salt))
+  end
+
+  function api.findPlayer(forceRescan)
+    if not forceRescan and api.isValidPlayer(api.playerBase) then
+      return api.playerBase
+    end
+    -- Pattern starting at slot 8 (armor=2, campaign_caps=1(true), block_chance=3, block_regen=3, _block_seal=2, block_pool=2)
+    local pat = "02 00 00 00 ?? ?? ?? ?? ?? ?? ?? ?? ?? ?? ?? ?? ?? ?? ?? ?? ?? ?? ?? ?? " ..
+                "01 00 00 00 ?? ?? ?? ?? 01 ?? ?? ?? ?? ?? ?? ?? ?? ?? ?? ?? ?? ?? ?? ?? " ..
+                "03 00 00 00 ?? ?? ?? ?? ?? ?? ?? ?? ?? ?? ?? ?? ?? ?? ?? ?? ?? ?? ?? ?? " ..
+                "03 00 00 00 ?? ?? ?? ?? ?? ?? ?? ?? ?? ?? ?? ?? ?? ?? ?? ?? ?? ?? ?? ?? " ..
+                "02 00 00 00 ?? ?? ?? ?? ?? ?? ?? ?? ?? ?? ?? ?? ?? ?? ?? ?? ?? ?? ?? ?? " ..
+                "02 00 00 00"
+    local hits = scanAOB(pat, 64)
+    for _, h in ipairs(hits) do
+      local base = h - 192
+      if api.isValidPlayer(base) then
+        api.playerBase = base
+        return base
+      end
+    end
+    return nil
+  end
+
+  function api.isValidGlobal(slot52)
+    if not slot52 or slot52 &lt; 0x10000 then return false end
+    -- Verified Godot 4.7.2 Global::members layout around shop_sell_bonus (slot52):
+    -- +0: shop_sell_bonus(3), +24: shop_after_death(1), +48: character_inventories(27), +72: inventory(0/NIL),
+    -- +96: current_run(0 or 24), +120: combat_rng(24), +144: replaying(1), +168: forced_run_seed(2),
+    -- +192: forced_start_floor(2), +216: menu_open(1).
+    if readInteger(slot52) ~= 3 or readInteger(slot52 + 24) ~= 1 then return false end
+    if readInteger(slot52 + 48) ~= 27 or readInteger(slot52 + 72) ~= 0 then return false end
+    local curRunType = readInteger(slot52 + 96)
+    if curRunType ~= 0 and curRunType ~= 24 then return false end
+    if readInteger(slot52 + 120) ~= 24 or readInteger(slot52 + 144) ~= 1 then return false end
+    if readInteger(slot52 + 168) ~= 2 or readInteger(slot52 + 192) ~= 2 or readInteger(slot52 + 216) ~= 1 then return false end
+    -- slot 31..34 (-504 from slot 52): is_paused(1), locale(4), battle_speed(3), keep_battle_speed(1)
+    local s31 = slot52 - 504
+    if readInteger(s31) ~= 1 or readInteger(s31 + 24) ~= 4 or readInteger(s31 + 48) ~= 3 or readInteger(s31 + 72) ~= 1 then return false end
+    local sell = readDouble(slot52 + 8)
+    local spd = readDouble(s31 + 48 + 8)
+    return type(sell) == "number" and sell &gt;= 0.2 and sell &lt;= 100.0
+      and type(spd) == "number" and spd &gt;= 0.2 and spd &lt;= 25.0
+  end
+
+  function api.findGlobal(forceRescan)
+    if not forceRescan and api.isValidGlobal(api.globalBase) then
+      return api.globalBase
+    end
+    -- Pattern starting at slot 52: 3(float), 1(bool), 27(dict), 0(nil), ??(run), 24(combat_rng)
+    local pat = "03 00 00 00 ?? ?? ?? ?? ?? ?? ?? ?? ?? ?? ?? ?? ?? ?? ?? ?? ?? ?? ?? ?? " ..
+                "01 00 00 00 ?? ?? ?? ?? ?? ?? ?? ?? ?? ?? ?? ?? ?? ?? ?? ?? ?? ?? ?? ?? " ..
+                "1B 00 00 00 ?? ?? ?? ?? ?? ?? ?? ?? ?? ?? ?? ?? ?? ?? ?? ?? ?? ?? ?? ?? " ..
+                "00 00 00 00 ?? ?? ?? ?? ?? ?? ?? ?? ?? ?? ?? ?? ?? ?? ?? ?? ?? ?? ?? ?? " ..
+                "?? 00 00 00 ?? ?? ?? ?? ?? ?? ?? ?? ?? ?? ?? ?? ?? ?? ?? ?? ?? ?? ?? ?? " ..
+                "18 00 00 00"
+    local hits = scanAOB(pat, 64)
+    for _, h in ipairs(hits) do
+      if api.isValidGlobal(h) then
+        api.globalBase = h
+        return h
+      end
+    end
+    return nil
+  end
+
+  function api.setTimer(name, ms, fn)
+    if api.timers[name] then api.timers[name].destroy(); api.timers[name] = nil end
+    local t = createTimer(nil, false)
+    t.Interval = ms
+    t.OnTimer = function() pcall(fn) end
+    t.Enabled = true
+    api.timers[name] = t
+  end
+
+  function api.stopTimer(name)
+    if api.timers[name] then api.timers[name].destroy(); api.timers[name] = nil end
+  end
+
+  _G._db_ce = api
+  return api
+end
+
+local api = db_init()
+local p = api.findPlayer(true)
+if not p then error("Начните одиночную вылазку кампании в Dungeonbound (Блок не найден)") end
+api.orig.block_chance = readDouble(p + 240 + 8)
+api.orig.block_pool = readQword(p + 312 + 8)
+local function apply()
+  local cur = api.findPlayer(false) or api.findPlayer(true)
+  if cur then
+    local target = math.max(api.orig.block_pool or 50, 250)
+    api.writeSealedInt(cur, 288, 312, target)
+    writeDouble(cur + 240 + 8, 0.95)
+  end
+end
+apply()
+api.setTimer("block_hold", 200, apply)
+{$asm}
+
+[DISABLE]
+{$lua}
+if syntaxcheck then return end
+local api = _G._db_ce
+if api then
+  api.stopTimer("block_hold")
+  local cur = api.findPlayer(false)
+  if cur and api.orig.block_chance ~= nil then
+    writeDouble(cur + 240 + 8, api.orig.block_chance)
+  end
+end
+{$asm}
+</AssemblerScript>
+    </CheatEntry>
+    <CheatEntry>
+      <ID>2</ID>
+      <Description>"Усиление атаки героя (+100 к урону)"</Description>
+      <VariableType>Auto Assembler Script</VariableType>
+      <AssemblerScript>[ENABLE]
+{$lua}
+if syntaxcheck then return end
+
+local function db_init()
+  local curPid = getOpenedProcessID()
+  if _G._db_ce and _G._db_ce.ver == 1 and _G._db_ce.pid == curPid and curPid ~= 0 then
+    return _G._db_ce
+  end
+  local pid = getProcessIDFromProcessName("dungeonbound.exe")
+  if not pid or pid == 0 then
+    error("Запустите Dungeonbound (процесс dungeonbound.exe не найден)")
+  end
+  if curPid ~= pid then openProcess(pid) end
+  if getOpenedProcessID() ~= pid then
+    error("Не удалось подключиться к процессу dungeonbound.exe")
+  end
+
+  local api = { ver = 1, pid = pid, timers = {}, orig = {}, playerBase = nil, globalBase = nil }
+
+  local function scanAOB(pattern, maxHits)
+    local ms = createMemScan()
+    ms.firstScan(
+      soExactValue, vtByteArray, rtRounded, pattern, "",
+      0, 0x7fffffffffff, "+W-X-C", fsmAligned, "8",
+      true, false, false, false
+    )
+    ms.waitTillDone()
+    local fl = createFoundList(ms)
+    fl.initialize()
+    local res = {}
+    local lim = math.min(fl.Count - 1, (maxHits or 64) - 1)
+    for i = 0, lim do res[#res + 1] = tonumber(fl[i], 16) end
+    fl.deinitialize()
+    fl.destroy()
+    ms.destroy()
+    return res
+  end
+
+  local function xor64(a, b)
+    return a ~ b
+  end
+
+  function api.isValidPlayer(base)
+    if not base or base &lt; 0x10000 then return false end
+    -- Check Variant types: display_name(4), _hp_seal(2), current_hp(2), _max_hp_seal(2), max_hp(2),
+    -- atk_overflow(2), _atk_seal(2), atk(2), armor(2), campaign_caps(1), block_chance(3), block_regen(3),
+    -- _block_seal(2), block_pool(2)
+    if readInteger(base) ~= 4 then return false end
+    if readInteger(base + 24) ~= 2 or readInteger(base + 48) ~= 2 then return false end
+    if readInteger(base + 72) ~= 2 or readInteger(base + 96) ~= 2 then return false end
+    if readInteger(base + 144) ~= 2 or readInteger(base + 168) ~= 2 then return false end
+    if readInteger(base + 192) ~= 2 or readInteger(base + 216) ~= 1 then return false end
+    if readInteger(base + 240) ~= 3 or readInteger(base + 264) ~= 3 then return false end
+    if readInteger(base + 288) ~= 2 or readInteger(base + 312) ~= 2 then return false end
+    -- Solo campaign safety guard: campaign_caps must be true (byte 0 == 1)
+    local cap = readInteger(base + 216 + 8)
+    if not cap or (cap &amp; 0xFF) ~= 1 then return false end
+    local hpSeal = readQword(base + 24 + 8)
+    local curHp = readQword(base + 48 + 8)
+    local maxSeal = readQword(base + 72 + 8)
+    local maxHp = readQword(base + 96 + 8)
+    local atkSeal = readQword(base + 144 + 8)
+    local atk = readQword(base + 168 + 8)
+    local blkSeal = readQword(base + 288 + 8)
+    local blk = readQword(base + 312 + 8)
+    if not hpSeal or not curHp or not maxHp or maxHp &lt; 10 or maxHp &gt; 100000000 then return false end
+    local salt = xor64(hpSeal, curHp)
+    if salt == 0 then return false end
+    if xor64(maxSeal, maxHp) ~= salt then return false end
+    if xor64(atkSeal, atk) ~= salt then return false end
+    if xor64(blkSeal, blk) ~= salt then return false end
+    return true
+  end
+
+  function api.writeSealedInt(base, sealOff, valOff, newVal)
+    local oldSeal = readQword(base + sealOff + 8)
+    local oldVal = readQword(base + valOff + 8)
+    local salt = xor64(oldSeal, oldVal)
+    writeQword(base + valOff + 8, newVal)
+    writeQword(base + sealOff + 8, xor64(newVal, salt))
+  end
+
+  function api.findPlayer(forceRescan)
+    if not forceRescan and api.isValidPlayer(api.playerBase) then
+      return api.playerBase
+    end
+    -- Pattern starting at slot 8 (armor=2, campaign_caps=1(true), block_chance=3, block_regen=3, _block_seal=2, block_pool=2)
+    local pat = "02 00 00 00 ?? ?? ?? ?? ?? ?? ?? ?? ?? ?? ?? ?? ?? ?? ?? ?? ?? ?? ?? ?? " ..
+                "01 00 00 00 ?? ?? ?? ?? 01 ?? ?? ?? ?? ?? ?? ?? ?? ?? ?? ?? ?? ?? ?? ?? " ..
+                "03 00 00 00 ?? ?? ?? ?? ?? ?? ?? ?? ?? ?? ?? ?? ?? ?? ?? ?? ?? ?? ?? ?? " ..
+                "03 00 00 00 ?? ?? ?? ?? ?? ?? ?? ?? ?? ?? ?? ?? ?? ?? ?? ?? ?? ?? ?? ?? " ..
+                "02 00 00 00 ?? ?? ?? ?? ?? ?? ?? ?? ?? ?? ?? ?? ?? ?? ?? ?? ?? ?? ?? ?? " ..
+                "02 00 00 00"
+    local hits = scanAOB(pat, 64)
+    for _, h in ipairs(hits) do
+      local base = h - 192
+      if api.isValidPlayer(base) then
+        api.playerBase = base
+        return base
+      end
+    end
+    return nil
+  end
+
+  function api.isValidGlobal(slot52)
+    if not slot52 or slot52 &lt; 0x10000 then return false end
+    -- Verified Godot 4.7.2 Global::members layout around shop_sell_bonus (slot52):
+    -- +0: shop_sell_bonus(3), +24: shop_after_death(1), +48: character_inventories(27), +72: inventory(0/NIL),
+    -- +96: current_run(0 or 24), +120: combat_rng(24), +144: replaying(1), +168: forced_run_seed(2),
+    -- +192: forced_start_floor(2), +216: menu_open(1).
+    if readInteger(slot52) ~= 3 or readInteger(slot52 + 24) ~= 1 then return false end
+    if readInteger(slot52 + 48) ~= 27 or readInteger(slot52 + 72) ~= 0 then return false end
+    local curRunType = readInteger(slot52 + 96)
+    if curRunType ~= 0 and curRunType ~= 24 then return false end
+    if readInteger(slot52 + 120) ~= 24 or readInteger(slot52 + 144) ~= 1 then return false end
+    if readInteger(slot52 + 168) ~= 2 or readInteger(slot52 + 192) ~= 2 or readInteger(slot52 + 216) ~= 1 then return false end
+    -- slot 31..34 (-504 from slot 52): is_paused(1), locale(4), battle_speed(3), keep_battle_speed(1)
+    local s31 = slot52 - 504
+    if readInteger(s31) ~= 1 or readInteger(s31 + 24) ~= 4 or readInteger(s31 + 48) ~= 3 or readInteger(s31 + 72) ~= 1 then return false end
+    local sell = readDouble(slot52 + 8)
+    local spd = readDouble(s31 + 48 + 8)
+    return type(sell) == "number" and sell &gt;= 0.2 and sell &lt;= 100.0
+      and type(spd) == "number" and spd &gt;= 0.2 and spd &lt;= 25.0
+  end
+
+  function api.findGlobal(forceRescan)
+    if not forceRescan and api.isValidGlobal(api.globalBase) then
+      return api.globalBase
+    end
+    -- Pattern starting at slot 52: 3(float), 1(bool), 27(dict), 0(nil), ??(run), 24(combat_rng)
+    local pat = "03 00 00 00 ?? ?? ?? ?? ?? ?? ?? ?? ?? ?? ?? ?? ?? ?? ?? ?? ?? ?? ?? ?? " ..
+                "01 00 00 00 ?? ?? ?? ?? ?? ?? ?? ?? ?? ?? ?? ?? ?? ?? ?? ?? ?? ?? ?? ?? " ..
+                "1B 00 00 00 ?? ?? ?? ?? ?? ?? ?? ?? ?? ?? ?? ?? ?? ?? ?? ?? ?? ?? ?? ?? " ..
+                "00 00 00 00 ?? ?? ?? ?? ?? ?? ?? ?? ?? ?? ?? ?? ?? ?? ?? ?? ?? ?? ?? ?? " ..
+                "?? 00 00 00 ?? ?? ?? ?? ?? ?? ?? ?? ?? ?? ?? ?? ?? ?? ?? ?? ?? ?? ?? ?? " ..
+                "18 00 00 00"
+    local hits = scanAOB(pat, 64)
+    for _, h in ipairs(hits) do
+      if api.isValidGlobal(h) then
+        api.globalBase = h
+        return h
+      end
+    end
+    return nil
+  end
+
+  function api.setTimer(name, ms, fn)
+    if api.timers[name] then api.timers[name].destroy(); api.timers[name] = nil end
+    local t = createTimer(nil, false)
+    t.Interval = ms
+    t.OnTimer = function() pcall(fn) end
+    t.Enabled = true
+    api.timers[name] = t
+  end
+
+  function api.stopTimer(name)
+    if api.timers[name] then api.timers[name].destroy(); api.timers[name] = nil end
+  end
+
+  _G._db_ce = api
+  return api
+end
+
+local api = db_init()
+local p = api.findPlayer(true)
+if not p then error("Начните одиночную вылазку кампании в Dungeonbound (Атака не найдена)") end
+api.orig.atk = readQword(p + 168 + 8) or 15
+local target = api.orig.atk + 100
+local function apply()
+  local cur = api.findPlayer(false) or api.findPlayer(true)
+  if cur then
+    api.writeSealedInt(cur, 144, 168, target)
+  end
+end
+apply()
+api.setTimer("atk_boost", 220, apply)
+{$asm}
+
+[DISABLE]
+{$lua}
+if syntaxcheck then return end
+local api = _G._db_ce
+if api then
+  api.stopTimer("atk_boost")
+  local cur = api.findPlayer(false)
+  if cur and api.orig.atk ~= nil then
+    api.writeSealedInt(cur, 144, 168, api.orig.atk)
+  end
+end
+{$asm}
+</AssemblerScript>
+    </CheatEntry>
+    <CheatEntry>
+      <ID>3</ID>
+      <Description>"Броня 150, крит 100% и уклонение 85%"</Description>
+      <VariableType>Auto Assembler Script</VariableType>
+      <AssemblerScript>[ENABLE]
+{$lua}
+if syntaxcheck then return end
+
+local function db_init()
+  local curPid = getOpenedProcessID()
+  if _G._db_ce and _G._db_ce.ver == 1 and _G._db_ce.pid == curPid and curPid ~= 0 then
+    return _G._db_ce
+  end
+  local pid = getProcessIDFromProcessName("dungeonbound.exe")
+  if not pid or pid == 0 then
+    error("Запустите Dungeonbound (процесс dungeonbound.exe не найден)")
+  end
+  if curPid ~= pid then openProcess(pid) end
+  if getOpenedProcessID() ~= pid then
+    error("Не удалось подключиться к процессу dungeonbound.exe")
+  end
+
+  local api = { ver = 1, pid = pid, timers = {}, orig = {}, playerBase = nil, globalBase = nil }
+
+  local function scanAOB(pattern, maxHits)
+    local ms = createMemScan()
+    ms.firstScan(
+      soExactValue, vtByteArray, rtRounded, pattern, "",
+      0, 0x7fffffffffff, "+W-X-C", fsmAligned, "8",
+      true, false, false, false
+    )
+    ms.waitTillDone()
+    local fl = createFoundList(ms)
+    fl.initialize()
+    local res = {}
+    local lim = math.min(fl.Count - 1, (maxHits or 64) - 1)
+    for i = 0, lim do res[#res + 1] = tonumber(fl[i], 16) end
+    fl.deinitialize()
+    fl.destroy()
+    ms.destroy()
+    return res
+  end
+
+  local function xor64(a, b)
+    return a ~ b
+  end
+
+  function api.isValidPlayer(base)
+    if not base or base &lt; 0x10000 then return false end
+    -- Check Variant types: display_name(4), _hp_seal(2), current_hp(2), _max_hp_seal(2), max_hp(2),
+    -- atk_overflow(2), _atk_seal(2), atk(2), armor(2), campaign_caps(1), block_chance(3), block_regen(3),
+    -- _block_seal(2), block_pool(2)
+    if readInteger(base) ~= 4 then return false end
+    if readInteger(base + 24) ~= 2 or readInteger(base + 48) ~= 2 then return false end
+    if readInteger(base + 72) ~= 2 or readInteger(base + 96) ~= 2 then return false end
+    if readInteger(base + 144) ~= 2 or readInteger(base + 168) ~= 2 then return false end
+    if readInteger(base + 192) ~= 2 or readInteger(base + 216) ~= 1 then return false end
+    if readInteger(base + 240) ~= 3 or readInteger(base + 264) ~= 3 then return false end
+    if readInteger(base + 288) ~= 2 or readInteger(base + 312) ~= 2 then return false end
+    -- Solo campaign safety guard: campaign_caps must be true (byte 0 == 1)
+    local cap = readInteger(base + 216 + 8)
+    if not cap or (cap &amp; 0xFF) ~= 1 then return false end
+    local hpSeal = readQword(base + 24 + 8)
+    local curHp = readQword(base + 48 + 8)
+    local maxSeal = readQword(base + 72 + 8)
+    local maxHp = readQword(base + 96 + 8)
+    local atkSeal = readQword(base + 144 + 8)
+    local atk = readQword(base + 168 + 8)
+    local blkSeal = readQword(base + 288 + 8)
+    local blk = readQword(base + 312 + 8)
+    if not hpSeal or not curHp or not maxHp or maxHp &lt; 10 or maxHp &gt; 100000000 then return false end
+    local salt = xor64(hpSeal, curHp)
+    if salt == 0 then return false end
+    if xor64(maxSeal, maxHp) ~= salt then return false end
+    if xor64(atkSeal, atk) ~= salt then return false end
+    if xor64(blkSeal, blk) ~= salt then return false end
+    return true
+  end
+
+  function api.writeSealedInt(base, sealOff, valOff, newVal)
+    local oldSeal = readQword(base + sealOff + 8)
+    local oldVal = readQword(base + valOff + 8)
+    local salt = xor64(oldSeal, oldVal)
+    writeQword(base + valOff + 8, newVal)
+    writeQword(base + sealOff + 8, xor64(newVal, salt))
+  end
+
+  function api.findPlayer(forceRescan)
+    if not forceRescan and api.isValidPlayer(api.playerBase) then
+      return api.playerBase
+    end
+    -- Pattern starting at slot 8 (armor=2, campaign_caps=1(true), block_chance=3, block_regen=3, _block_seal=2, block_pool=2)
+    local pat = "02 00 00 00 ?? ?? ?? ?? ?? ?? ?? ?? ?? ?? ?? ?? ?? ?? ?? ?? ?? ?? ?? ?? " ..
+                "01 00 00 00 ?? ?? ?? ?? 01 ?? ?? ?? ?? ?? ?? ?? ?? ?? ?? ?? ?? ?? ?? ?? " ..
+                "03 00 00 00 ?? ?? ?? ?? ?? ?? ?? ?? ?? ?? ?? ?? ?? ?? ?? ?? ?? ?? ?? ?? " ..
+                "03 00 00 00 ?? ?? ?? ?? ?? ?? ?? ?? ?? ?? ?? ?? ?? ?? ?? ?? ?? ?? ?? ?? " ..
+                "02 00 00 00 ?? ?? ?? ?? ?? ?? ?? ?? ?? ?? ?? ?? ?? ?? ?? ?? ?? ?? ?? ?? " ..
+                "02 00 00 00"
+    local hits = scanAOB(pat, 64)
+    for _, h in ipairs(hits) do
+      local base = h - 192
+      if api.isValidPlayer(base) then
+        api.playerBase = base
+        return base
+      end
+    end
+    return nil
+  end
+
+  function api.isValidGlobal(slot52)
+    if not slot52 or slot52 &lt; 0x10000 then return false end
+    -- Verified Godot 4.7.2 Global::members layout around shop_sell_bonus (slot52):
+    -- +0: shop_sell_bonus(3), +24: shop_after_death(1), +48: character_inventories(27), +72: inventory(0/NIL),
+    -- +96: current_run(0 or 24), +120: combat_rng(24), +144: replaying(1), +168: forced_run_seed(2),
+    -- +192: forced_start_floor(2), +216: menu_open(1).
+    if readInteger(slot52) ~= 3 or readInteger(slot52 + 24) ~= 1 then return false end
+    if readInteger(slot52 + 48) ~= 27 or readInteger(slot52 + 72) ~= 0 then return false end
+    local curRunType = readInteger(slot52 + 96)
+    if curRunType ~= 0 and curRunType ~= 24 then return false end
+    if readInteger(slot52 + 120) ~= 24 or readInteger(slot52 + 144) ~= 1 then return false end
+    if readInteger(slot52 + 168) ~= 2 or readInteger(slot52 + 192) ~= 2 or readInteger(slot52 + 216) ~= 1 then return false end
+    -- slot 31..34 (-504 from slot 52): is_paused(1), locale(4), battle_speed(3), keep_battle_speed(1)
+    local s31 = slot52 - 504
+    if readInteger(s31) ~= 1 or readInteger(s31 + 24) ~= 4 or readInteger(s31 + 48) ~= 3 or readInteger(s31 + 72) ~= 1 then return false end
+    local sell = readDouble(slot52 + 8)
+    local spd = readDouble(s31 + 48 + 8)
+    return type(sell) == "number" and sell &gt;= 0.2 and sell &lt;= 100.0
+      and type(spd) == "number" and spd &gt;= 0.2 and spd &lt;= 25.0
+  end
+
+  function api.findGlobal(forceRescan)
+    if not forceRescan and api.isValidGlobal(api.globalBase) then
+      return api.globalBase
+    end
+    -- Pattern starting at slot 52: 3(float), 1(bool), 27(dict), 0(nil), ??(run), 24(combat_rng)
+    local pat = "03 00 00 00 ?? ?? ?? ?? ?? ?? ?? ?? ?? ?? ?? ?? ?? ?? ?? ?? ?? ?? ?? ?? " ..
+                "01 00 00 00 ?? ?? ?? ?? ?? ?? ?? ?? ?? ?? ?? ?? ?? ?? ?? ?? ?? ?? ?? ?? " ..
+                "1B 00 00 00 ?? ?? ?? ?? ?? ?? ?? ?? ?? ?? ?? ?? ?? ?? ?? ?? ?? ?? ?? ?? " ..
+                "00 00 00 00 ?? ?? ?? ?? ?? ?? ?? ?? ?? ?? ?? ?? ?? ?? ?? ?? ?? ?? ?? ?? " ..
+                "?? 00 00 00 ?? ?? ?? ?? ?? ?? ?? ?? ?? ?? ?? ?? ?? ?? ?? ?? ?? ?? ?? ?? " ..
+                "18 00 00 00"
+    local hits = scanAOB(pat, 64)
+    for _, h in ipairs(hits) do
+      if api.isValidGlobal(h) then
+        api.globalBase = h
+        return h
+      end
+    end
+    return nil
+  end
+
+  function api.setTimer(name, ms, fn)
+    if api.timers[name] then api.timers[name].destroy(); api.timers[name] = nil end
+    local t = createTimer(nil, false)
+    t.Interval = ms
+    t.OnTimer = function() pcall(fn) end
+    t.Enabled = true
+    api.timers[name] = t
+  end
+
+  function api.stopTimer(name)
+    if api.timers[name] then api.timers[name].destroy(); api.timers[name] = nil end
+  end
+
+  _G._db_ce = api
+  return api
+end
+
+local api = db_init()
+local p = api.findPlayer(true)
+if not p then error("Начните одиночную вылазку кампании в Dungeonbound (Характеристики не найдены)") end
+api.orig.armor = readQword(p + 192 + 8)
+api.orig.dodge = readDouble(p + 2640 + 8)
+api.orig.crit = readDouble(p + 2664 + 8)
+local function apply()
+  local cur = api.findPlayer(false) or api.findPlayer(true)
+  if cur then
+    writeQword(cur + 192 + 8, 150)
+    writeDouble(cur + 2640 + 8, 0.85)
+    writeDouble(cur + 2664 + 8, 1.0)
+  end
+end
+apply()
+api.setTimer("armor_crit", 220, apply)
+{$asm}
+
+[DISABLE]
+{$lua}
+if syntaxcheck then return end
+local api = _G._db_ce
+if api then
+  api.stopTimer("armor_crit")
+  local cur = api.findPlayer(false)
+  if cur then
+    if api.orig.armor ~= nil then writeQword(cur + 192 + 8, api.orig.armor) end
+    if api.orig.dodge ~= nil then writeDouble(cur + 2640 + 8, api.orig.dodge) end
+    if api.orig.crit ~= nil then writeDouble(cur + 2664 + 8, api.orig.crit) end
+  end
+end
+{$asm}
+</AssemblerScript>
+    </CheatEntry>
+    <CheatEntry>
+      <ID>4</ID>
+      <Description>"Скорость боя 3x и продажа в лавке x5"</Description>
+      <VariableType>Auto Assembler Script</VariableType>
+      <AssemblerScript>[ENABLE]
+{$lua}
+if syntaxcheck then return end
+
+local function db_init()
+  local curPid = getOpenedProcessID()
+  if _G._db_ce and _G._db_ce.ver == 1 and _G._db_ce.pid == curPid and curPid ~= 0 then
+    return _G._db_ce
+  end
+  local pid = getProcessIDFromProcessName("dungeonbound.exe")
+  if not pid or pid == 0 then
+    error("Запустите Dungeonbound (процесс dungeonbound.exe не найден)")
+  end
+  if curPid ~= pid then openProcess(pid) end
+  if getOpenedProcessID() ~= pid then
+    error("Не удалось подключиться к процессу dungeonbound.exe")
+  end
+
+  local api = { ver = 1, pid = pid, timers = {}, orig = {}, playerBase = nil, globalBase = nil }
+
+  local function scanAOB(pattern, maxHits)
+    local ms = createMemScan()
+    ms.firstScan(
+      soExactValue, vtByteArray, rtRounded, pattern, "",
+      0, 0x7fffffffffff, "+W-X-C", fsmAligned, "8",
+      true, false, false, false
+    )
+    ms.waitTillDone()
+    local fl = createFoundList(ms)
+    fl.initialize()
+    local res = {}
+    local lim = math.min(fl.Count - 1, (maxHits or 64) - 1)
+    for i = 0, lim do res[#res + 1] = tonumber(fl[i], 16) end
+    fl.deinitialize()
+    fl.destroy()
+    ms.destroy()
+    return res
+  end
+
+  local function xor64(a, b)
+    return a ~ b
+  end
+
+  function api.isValidPlayer(base)
+    if not base or base &lt; 0x10000 then return false end
+    -- Check Variant types: display_name(4), _hp_seal(2), current_hp(2), _max_hp_seal(2), max_hp(2),
+    -- atk_overflow(2), _atk_seal(2), atk(2), armor(2), campaign_caps(1), block_chance(3), block_regen(3),
+    -- _block_seal(2), block_pool(2)
+    if readInteger(base) ~= 4 then return false end
+    if readInteger(base + 24) ~= 2 or readInteger(base + 48) ~= 2 then return false end
+    if readInteger(base + 72) ~= 2 or readInteger(base + 96) ~= 2 then return false end
+    if readInteger(base + 144) ~= 2 or readInteger(base + 168) ~= 2 then return false end
+    if readInteger(base + 192) ~= 2 or readInteger(base + 216) ~= 1 then return false end
+    if readInteger(base + 240) ~= 3 or readInteger(base + 264) ~= 3 then return false end
+    if readInteger(base + 288) ~= 2 or readInteger(base + 312) ~= 2 then return false end
+    -- Solo campaign safety guard: campaign_caps must be true (byte 0 == 1)
+    local cap = readInteger(base + 216 + 8)
+    if not cap or (cap &amp; 0xFF) ~= 1 then return false end
+    local hpSeal = readQword(base + 24 + 8)
+    local curHp = readQword(base + 48 + 8)
+    local maxSeal = readQword(base + 72 + 8)
+    local maxHp = readQword(base + 96 + 8)
+    local atkSeal = readQword(base + 144 + 8)
+    local atk = readQword(base + 168 + 8)
+    local blkSeal = readQword(base + 288 + 8)
+    local blk = readQword(base + 312 + 8)
+    if not hpSeal or not curHp or not maxHp or maxHp &lt; 10 or maxHp &gt; 100000000 then return false end
+    local salt = xor64(hpSeal, curHp)
+    if salt == 0 then return false end
+    if xor64(maxSeal, maxHp) ~= salt then return false end
+    if xor64(atkSeal, atk) ~= salt then return false end
+    if xor64(blkSeal, blk) ~= salt then return false end
+    return true
+  end
+
+  function api.writeSealedInt(base, sealOff, valOff, newVal)
+    local oldSeal = readQword(base + sealOff + 8)
+    local oldVal = readQword(base + valOff + 8)
+    local salt = xor64(oldSeal, oldVal)
+    writeQword(base + valOff + 8, newVal)
+    writeQword(base + sealOff + 8, xor64(newVal, salt))
+  end
+
+  function api.findPlayer(forceRescan)
+    if not forceRescan and api.isValidPlayer(api.playerBase) then
+      return api.playerBase
+    end
+    -- Pattern starting at slot 8 (armor=2, campaign_caps=1(true), block_chance=3, block_regen=3, _block_seal=2, block_pool=2)
+    local pat = "02 00 00 00 ?? ?? ?? ?? ?? ?? ?? ?? ?? ?? ?? ?? ?? ?? ?? ?? ?? ?? ?? ?? " ..
+                "01 00 00 00 ?? ?? ?? ?? 01 ?? ?? ?? ?? ?? ?? ?? ?? ?? ?? ?? ?? ?? ?? ?? " ..
+                "03 00 00 00 ?? ?? ?? ?? ?? ?? ?? ?? ?? ?? ?? ?? ?? ?? ?? ?? ?? ?? ?? ?? " ..
+                "03 00 00 00 ?? ?? ?? ?? ?? ?? ?? ?? ?? ?? ?? ?? ?? ?? ?? ?? ?? ?? ?? ?? " ..
+                "02 00 00 00 ?? ?? ?? ?? ?? ?? ?? ?? ?? ?? ?? ?? ?? ?? ?? ?? ?? ?? ?? ?? " ..
+                "02 00 00 00"
+    local hits = scanAOB(pat, 64)
+    for _, h in ipairs(hits) do
+      local base = h - 192
+      if api.isValidPlayer(base) then
+        api.playerBase = base
+        return base
+      end
+    end
+    return nil
+  end
+
+  function api.isValidGlobal(slot52)
+    if not slot52 or slot52 &lt; 0x10000 then return false end
+    -- Verified Godot 4.7.2 Global::members layout around shop_sell_bonus (slot52):
+    -- +0: shop_sell_bonus(3), +24: shop_after_death(1), +48: character_inventories(27), +72: inventory(0/NIL),
+    -- +96: current_run(0 or 24), +120: combat_rng(24), +144: replaying(1), +168: forced_run_seed(2),
+    -- +192: forced_start_floor(2), +216: menu_open(1).
+    if readInteger(slot52) ~= 3 or readInteger(slot52 + 24) ~= 1 then return false end
+    if readInteger(slot52 + 48) ~= 27 or readInteger(slot52 + 72) ~= 0 then return false end
+    local curRunType = readInteger(slot52 + 96)
+    if curRunType ~= 0 and curRunType ~= 24 then return false end
+    if readInteger(slot52 + 120) ~= 24 or readInteger(slot52 + 144) ~= 1 then return false end
+    if readInteger(slot52 + 168) ~= 2 or readInteger(slot52 + 192) ~= 2 or readInteger(slot52 + 216) ~= 1 then return false end
+    -- slot 31..34 (-504 from slot 52): is_paused(1), locale(4), battle_speed(3), keep_battle_speed(1)
+    local s31 = slot52 - 504
+    if readInteger(s31) ~= 1 or readInteger(s31 + 24) ~= 4 or readInteger(s31 + 48) ~= 3 or readInteger(s31 + 72) ~= 1 then return false end
+    local sell = readDouble(slot52 + 8)
+    local spd = readDouble(s31 + 48 + 8)
+    return type(sell) == "number" and sell &gt;= 0.2 and sell &lt;= 100.0
+      and type(spd) == "number" and spd &gt;= 0.2 and spd &lt;= 25.0
+  end
+
+  function api.findGlobal(forceRescan)
+    if not forceRescan and api.isValidGlobal(api.globalBase) then
+      return api.globalBase
+    end
+    -- Pattern starting at slot 52: 3(float), 1(bool), 27(dict), 0(nil), ??(run), 24(combat_rng)
+    local pat = "03 00 00 00 ?? ?? ?? ?? ?? ?? ?? ?? ?? ?? ?? ?? ?? ?? ?? ?? ?? ?? ?? ?? " ..
+                "01 00 00 00 ?? ?? ?? ?? ?? ?? ?? ?? ?? ?? ?? ?? ?? ?? ?? ?? ?? ?? ?? ?? " ..
+                "1B 00 00 00 ?? ?? ?? ?? ?? ?? ?? ?? ?? ?? ?? ?? ?? ?? ?? ?? ?? ?? ?? ?? " ..
+                "00 00 00 00 ?? ?? ?? ?? ?? ?? ?? ?? ?? ?? ?? ?? ?? ?? ?? ?? ?? ?? ?? ?? " ..
+                "?? 00 00 00 ?? ?? ?? ?? ?? ?? ?? ?? ?? ?? ?? ?? ?? ?? ?? ?? ?? ?? ?? ?? " ..
+                "18 00 00 00"
+    local hits = scanAOB(pat, 64)
+    for _, h in ipairs(hits) do
+      if api.isValidGlobal(h) then
+        api.globalBase = h
+        return h
+      end
+    end
+    return nil
+  end
+
+  function api.setTimer(name, ms, fn)
+    if api.timers[name] then api.timers[name].destroy(); api.timers[name] = nil end
+    local t = createTimer(nil, false)
+    t.Interval = ms
+    t.OnTimer = function() pcall(fn) end
+    t.Enabled = true
+    api.timers[name] = t
+  end
+
+  function api.stopTimer(name)
+    if api.timers[name] then api.timers[name].destroy(); api.timers[name] = nil end
+  end
+
+  _G._db_ce = api
+  return api
+end
+
+local api = db_init()
+local g52 = api.findGlobal(true)
+if not g52 then error("Загрузите главное меню или лагерь Dungeonbound (Global не найден)") end
+local s33 = g52 - 504 + 48
+local s34 = g52 - 504 + 72
+api.orig.battle_speed = readDouble(s33 + 8)
+api.orig.keep_speed = readInteger(s34 + 8)
+api.orig.sell_bonus = readDouble(g52 + 8)
+local function apply()
+  local cur = api.findGlobal(false) or api.findGlobal(true)
+  if cur then
+    writeDouble(cur - 504 + 48 + 8, 3.0)
+    writeInteger(cur - 504 + 72 + 8, 1)
+    writeDouble(cur + 8, 5.0)
+  end
+end
+apply()
+api.setTimer("speed_sell", 300, apply)
+{$asm}
+
+[DISABLE]
+{$lua}
+if syntaxcheck then return end
+local api = _G._db_ce
+if api then
+  api.stopTimer("speed_sell")
+  local cur = api.findGlobal(false)
+  if cur then
+    if api.orig.battle_speed ~= nil then writeDouble(cur - 504 + 48 + 8, api.orig.battle_speed) end
+    if api.orig.keep_speed ~= nil then writeInteger(cur - 504 + 72 + 8, api.orig.keep_speed) end
+    if api.orig.sell_bonus ~= nil then writeDouble(cur + 8, api.orig.sell_bonus) end
+  end
+end
+{$asm}
+</AssemblerScript>
+    </CheatEntry>
+    <CheatEntry>
+      <ID>5</ID>
+      <Description>"[Открыть в браузере] Окно в игре (золото и опыт, ОН/ОУ, легендарный комплект, враги 1 ОЗ, пресеты и Steam Deck)"</Description>
+      <Color>005B9A</Color>
+      <VariableType>Auto Assembler Script</VariableType>
+      <AssemblerScript>[ENABLE]
+{$lua}
+if syntaxcheck then return end
+shellExecute("https://neoru-droid.github.io/games/dungeonbound/?utm_source=ct_table&amp;utm_campaign=dungeonbound")
+local rec = memrec
+if createTimer and rec then
+  local t = createTimer(nil)
+  t.Interval = 150
+  t.OnTimer = function(tm)
+    tm.destroy()
+    if rec then rec.Active = false end
+  end
+end
+[DISABLE]
+{$lua}
+if syntaxcheck then return end
+</AssemblerScript>
+    </CheatEntry>
+  </CheatEntries>
+  <UserdefinedSymbols />
+</CheatTable>
