@@ -1,3 +1,37 @@
+<!-- NEORU_EN_START -->
+[Русский ↓](#ru) · [English Showcase](https://neoru-droid.github.io/en/games/dungeonbound/) · [Boosty (EN/RU)](https://boosty.to/cd_tixo/posts/82d718e0-5d01-4b43-8c8f-48d55df602ca)
+
+# Dungeonbound - Mod Menu & Cheat Engine Table (.CT)
+
+Dungeon Grimoire solo mod menu (god mode, 1 HP enemies, gold, SP/UP, legendary set, 10 tomes, 9 heroes, 5 acts), .CT table, and starter save.
+
+Interface: RU (EN update planned)
+
+## Features
+
+- Dungeon Grimoire (solo only): god mode, 95% block wall, 1 HP / 0 block enemies, 4x super attack (100% crit, 85% dodge), 10 PvE hearts, and 1x-5x combat speed
+- +1,000 to +100,000 gold, XP, SP/UP, 5x sell price, legendary set, 10 stat tomes, gems, all rows, 9 heroes, 5 acts, 3 presets, autosave, Steam Deck (L3 + R3), and macOS
+- Dungeonbound_RU_v1.0.CT table (5 core entries) and starter save (Level 9 Warrior, 25,000 gold, 23 SP, 10 UP, legendary set, 9 heroes, and 5 acts)
+
+## Install
+
+1. Download the latest archive from Releases or Boosty and extract the full folder.
+2. On Windows run the setup `.exe`; on Steam Deck / Linux run `install-steamdeck.sh`. Uninstall restores original files in 1 click.
+
+VirusTotal: [1/67](https://www.virustotal.com/gui/file/a9b5e7d35359202b387bd10487d9ae64e20252424157b3c591a7e563eaf15e5a) (`Dungeonbound-Trainer-RU-v1.0.zip`)
+
+## Links
+
+- [English Showcase (demo & screenshots)](https://neoru-droid.github.io/en/games/dungeonbound/)
+- [Boosty (downloads & early access)](https://boosty.to/cd_tixo/posts/82d718e0-5d01-4b43-8c8f-48d55df602ca)
+- [Telegram @neoru_droid (Steam patch fixes)](https://t.me/neoru_droid)
+- [All games catalog](https://neoru-droid.github.io/en/)
+<!-- NEORU_EN_END -->
+
+---
+
+<a id="ru"></a>
+
 # Dungeonbound - «Гримуар Подземелий» (мод-меню на русском + .CT + сохранение)
 
 **[Живое видео-демо и скриншоты](https://neoru-droid.github.io/games/dungeonbound/)** · **[Фиксы патчей в Telegram](https://t.me/neoru_droid)** · **[Все архивы на Boosty](https://boosty.to/cd_tixo/posts/82d718e0-5d01-4b43-8c8f-48d55df602ca)**
