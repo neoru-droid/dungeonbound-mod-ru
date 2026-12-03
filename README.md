@@ -16,14 +16,14 @@ Interface: RU (EN update planned)
 ## Install
 
 1. Download the latest archive from Releases or Boosty and extract the full folder.
-2. On Windows run the setup `.exe`; on Steam Deck / Linux run `install-steamdeck.sh`. Uninstall restores original files in 1 click.
+2. On Windows extract and use `override.cfg` (0 `.exe`); on Steam Deck / Linux run `install-steamdeck.sh`. Uninstall restores original files in 1 click.
 
-VirusTotal: [1/67](https://www.virustotal.com/gui/file/a9b5e7d35359202b387bd10487d9ae64e20252424157b3c591a7e563eaf15e5a) (`Dungeonbound-Trainer-RU-v1.0.zip`)
+VirusTotal: [0/65](https://www.virustotal.com/gui/file/d23c0807adc9783ea2875f581efc78dc9d75dbea5cb67f76d0af6f39bbcd2c27) (`Dungeonbound-ModMenu-RU-v1.1.zip`)
 
 ## Links
 
 - [English Showcase (demo & screenshots)](https://neoru-droid.github.io/en/games/dungeonbound/)
-- [Boosty (downloads & early access)](https://boosty.to/cd_tixo/posts/82d718e0-5d01-4b43-8c8f-48d55df602ca)
+- [Boosty (voluntary support & mirror)](https://boosty.to/cd_tixo/posts/82d718e0-5d01-4b43-8c8f-48d55df602ca)
 - [Telegram @neoru_droid (Steam patch fixes)](https://t.me/neoru_droid)
 - [All games catalog](https://neoru-droid.github.io/en/)
 <!-- NEORU_EN_END -->
@@ -63,7 +63,7 @@ VirusTotal: [1/67](https://www.virustotal.com/gui/file/a9b5e7d35359202b387bd1048
 
 ## Установка
 
-- **Windows:** закройте игру, распакуйте `Dungeonbound-Trainer-RU-v1.0.zip` и запустите `Dungeonbound-Trainer-Setup.exe`. Для удаления запустите установщик снова и нажмите «Удалить мод-меню».
+- **Windows:** закройте игру, распакуйте `Dungeonbound-Trainer-RU-v1.0.zip` и запустите `override.cfg (0 .exe)`. Для удаления запустите установщик снова и нажмите «Удалить мод-меню».
 - **Steam Deck / Linux:** распакуйте архив и выполните `sh install-steamdeck.sh --install`.
 - **macOS:** распакуйте архив и откройте `install-macos.command`.
 - **Сохранение:** закройте игру (при включённом Steam Cloud отключите его на один запуск), перенесите текущий `save.json` в бэкап и скопируйте `save.json` из архива в `%APPDATA%\Godot\app_userdata\Dungeonbound\` (Windows), `~/.local/share/Steam/steamapps/compatdata/5200620/pfx/drive_c/users/steamuser/AppData/Roaming/Godot/app_userdata/Dungeonbound/` (Steam Deck) или `~/Library/Application Support/Godot/app_userdata/Dungeonbound/` (macOS).
