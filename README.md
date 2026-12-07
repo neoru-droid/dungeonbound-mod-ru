@@ -1,9 +1,13 @@
 <!-- NEORU_EN_START -->
-[Русский ↓](#user-content-ru) · [English Showcase](https://neoru-droid.github.io/en/games/dungeonbound/) · [Boosty (EN/RU)](https://boosty.to/cd_tixo/posts/82d718e0-5d01-4b43-8c8f-48d55df602ca)
+[Русский ↓](#user-content-ru) · [Game Showcase](https://neoru-droid.github.io/games/dungeonbound/)
 
 # Dungeonbound - Mod Menu & Cheat Engine Table (.CT)
 
 Dungeon Grimoire solo mod menu (god mode, 1 HP enemies, gold, SP/UP, legendary set, 10 tomes, 9 heroes, 5 acts), .CT table, and starter save.
+
+**[Video demo, screenshots & download on the Showcase](https://neoru-droid.github.io/games/dungeonbound/)**
+
+Mirror: [GitHub Releases](https://github.com/neoru-droid/dungeonbound-mod-ru/releases/latest) · Optional support & patch alerts: [Boosty](https://boosty.to/cd_tixo/posts/82d718e0-5d01-4b43-8c8f-48d55df602ca)
 
 Interface: RU (EN update planned)
 
@@ -15,16 +19,15 @@ Interface: RU (EN update planned)
 
 ## Install
 
-1. Download the latest archive from Releases or Boosty and extract the full folder.
-2. On Windows extract and use `override.cfg` (0 `.exe`); on Steam Deck / Linux run `install-steamdeck.sh`. Uninstall restores original files in 1 click.
+1. Download the latest archive from the Showcase page (or the GitHub Releases mirror) and extract the full folder.
+2. On Windows extract and use `override.cfg`; on Steam Deck / Linux run `install-steamdeck.sh`. Uninstall restores original files in 1 click.
 
 VirusTotal: [0/65](https://www.virustotal.com/gui/file/d23c0807adc9783ea2875f581efc78dc9d75dbea5cb67f76d0af6f39bbcd2c27) (`Dungeonbound-ModMenu-RU-v1.1.zip`)
 
 ## Links
 
-- [English Showcase (demo & screenshots)](https://neoru-droid.github.io/en/games/dungeonbound/)
+- [Showcase (demo & screenshots)](https://neoru-droid.github.io/games/dungeonbound/)
 - [Boosty (voluntary support & mirror)](https://boosty.to/cd_tixo/posts/82d718e0-5d01-4b43-8c8f-48d55df602ca)
-- [Telegram @neoru_droid (Steam patch fixes)](https://t.me/neoru_droid)
 - [All games catalog](https://neoru-droid.github.io/en/)
 <!-- NEORU_EN_END -->
 
@@ -34,16 +37,19 @@ VirusTotal: [0/65](https://www.virustotal.com/gui/file/d23c0807adc9783ea2875f581
 
 # Dungeonbound - «Гримуар Подземелий» (мод-меню на русском + .CT + сохранение)
 
-**[Живое видео-демо и скриншоты](https://neoru-droid.github.io/games/dungeonbound/)** · **[Фиксы патчей в Telegram](https://t.me/neoru_droid)** · **[Все архивы на Boosty](https://boosty.to/cd_tixo/posts/82d718e0-5d01-4b43-8c8f-48d55df602ca)**
-
 Набор для одиночной игры **Dungeonbound** (проверено на патче `v1.0.18`). Все функции работают строго в одиночных режимах (кампания и одиночный PvE-рогалик без рейтинга) и автоматически блокируются в кооперативе, Versus, рейтинге, ежедневных забегах и драфт-арене.
+
+**[Видео-демо, скриншоты и файлы на витрине](https://neoru-droid.github.io/games/dungeonbound/)**
+
+Зеркало: [GitHub Releases](https://github.com/neoru-droid/dungeonbound-mod-ru/releases/latest) · Обновления и поддержка: [Boosty](https://boosty.to/cd_tixo/posts/82d718e0-5d01-4b43-8c8f-48d55df602ca) · [Telegram @neoru_droid](https://t.me/neoru_droid)
 
 ![Dungeonbound - Гримуар Подземелий](docs/screenshots/cover_wide.png)
 
 ## Скачать
 
-- **Таблица Cheat Engine (`Dungeonbound-CheatTable-RU-v1.0.zip`) и стартовое сохранение (`Dungeonbound-Save-RU-v1.0.zip`)** - открыты сразу в [GitHub Releases v1.0.0](https://github.com/neoru-droid/dungeonbound-mod-ru/releases/tag/v1.0.0).
-- **Полное внутриигровое мод-меню «Гримуар Подземелий» (`Dungeonbound-Trainer-RU-v1.0.zip`, Windows + Steam Deck / Linux + macOS)** - открыто в [GitHub Releases](https://github.com/neoru-droid/dungeonbound-mod-ru/releases) и на [Boosty](https://boosty.to/cd_tixo/posts/82d718e0-5d01-4b43-8c8f-48d55df602ca).
+- **[Видео-демо, инструкция и файлы на витрине](https://neoru-droid.github.io/games/dungeonbound/)**
+- Зеркало архивов: [GitHub Releases](https://github.com/neoru-droid/dungeonbound-mod-ru/releases/latest)
+- Обновления и поддержка: [Boosty](https://boosty.to/cd_tixo/posts/82d718e0-5d01-4b43-8c8f-48d55df602ca) · [Telegram @neoru_droid](https://t.me/neoru_droid)
 
 ## Что внутри
 
@@ -63,7 +69,7 @@ VirusTotal: [0/65](https://www.virustotal.com/gui/file/d23c0807adc9783ea2875f581
 
 ## Установка
 
-- **Windows:** закройте игру, распакуйте `Dungeonbound-Trainer-RU-v1.0.zip` и запустите `override.cfg (0 .exe)`. Для удаления запустите установщик снова и нажмите «Удалить мод-меню».
+- **Windows:** закройте игру, распакуйте `Dungeonbound-Trainer-RU-v1.0.zip` и запустите `override.cfg`. Для удаления запустите установщик снова и нажмите «Удалить мод-меню».
 - **Steam Deck / Linux:** распакуйте архив и выполните `sh install-steamdeck.sh --install`.
 - **macOS:** распакуйте архив и откройте `install-macos.command`.
 - **Сохранение:** закройте игру (при включённом Steam Cloud отключите его на один запуск), перенесите текущий `save.json` в бэкап и скопируйте `save.json` из архива в `%APPDATA%\Godot\app_userdata\Dungeonbound\` (Windows), `~/.local/share/Steam/steamapps/compatdata/5200620/pfx/drive_c/users/steamuser/AppData/Roaming/Godot/app_userdata/Dungeonbound/` (Steam Deck) или `~/Library/Application Support/Godot/app_userdata/Dungeonbound/` (macOS).
