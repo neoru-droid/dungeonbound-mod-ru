@@ -1,5 +1,5 @@
 <!-- NEORU_EN_START -->
-[Русский ↓](#ru) · [English Showcase](https://neoru-droid.github.io/en/games/dungeonbound/) · [Boosty (EN/RU)](https://boosty.to/cd_tixo/posts/82d718e0-5d01-4b43-8c8f-48d55df602ca)
+[Русский ↓](#user-content-ru) · [English Showcase](https://neoru-droid.github.io/en/games/dungeonbound/) · [Boosty (EN/RU)](https://boosty.to/cd_tixo/posts/82d718e0-5d01-4b43-8c8f-48d55df602ca)
 
 # Dungeonbound - Mod Menu & Cheat Engine Table (.CT)
 
@@ -30,7 +30,7 @@ VirusTotal: [0/65](https://www.virustotal.com/gui/file/d23c0807adc9783ea2875f581
 
 ---
 
-<a id="ru"></a>
+<a id="user-content-ru"></a>
 
 # Dungeonbound - «Гримуар Подземелий» (мод-меню на русском + .CT + сохранение)
 
@@ -43,7 +43,7 @@ VirusTotal: [0/65](https://www.virustotal.com/gui/file/d23c0807adc9783ea2875f581
 ## Скачать
 
 - **Таблица Cheat Engine (`Dungeonbound-CheatTable-RU-v1.0.zip`) и стартовое сохранение (`Dungeonbound-Save-RU-v1.0.zip`)** - открыты сразу в [GitHub Releases v1.0.0](https://github.com/neoru-droid/dungeonbound-mod-ru/releases/tag/v1.0.0).
-- **Полное внутриигровое мод-меню «Гримуар Подземелий» (`Dungeonbound-Trainer-RU-v1.0.zip`, Windows + Steam Deck / Linux + macOS)** - доступно в 7-дневном раннем доступе на [Boosty](https://boosty.to/cd_tixo/posts/82d718e0-5d01-4b43-8c8f-48d55df602ca) (подписка `120 ₽` в первый месяц открывает все новинки сразу, дешевле разовой покупки поста за `150 ₽`) и автоматически откроется в этом релизе **5 декабря 2026**.
+- **Полное внутриигровое мод-меню «Гримуар Подземелий» (`Dungeonbound-Trainer-RU-v1.0.zip`, Windows + Steam Deck / Linux + macOS)** - открыто в [GitHub Releases](https://github.com/neoru-droid/dungeonbound-mod-ru/releases) и на [Boosty](https://boosty.to/cd_tixo/posts/82d718e0-5d01-4b43-8c8f-48d55df602ca).
 
 ## Что внутри
 
@@ -71,6 +71,6 @@ VirusTotal: [0/65](https://www.virustotal.com/gui/file/d23c0807adc9783ea2875f581
 ## Ссылки
 
 - Страница игры с живым видео-демо: https://neoru-droid.github.io/games/dungeonbound/
-- Полный выпуск на Boosty (ранний доступ 7 дней и заказ своей игры `350 / 750 ₽`): https://boosty.to/cd_tixo/posts/82d718e0-5d01-4b43-8c8f-48d55df602ca
+- Зеркало и обновления на Boosty: https://boosty.to/cd_tixo/posts/82d718e0-5d01-4b43-8c8f-48d55df602ca
 - Все переводы и моды с поиском: https://neoru-droid.github.io/
 - Telegram (анонсы и фиксы под патчи): https://t.me/neoru_droid
